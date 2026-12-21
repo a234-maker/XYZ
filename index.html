@@ -271,7 +271,7 @@
 // 【設定區】請將下方雙引號內的假 ID 替換為你自己的 Google 試算表 ID
 // 試算表網址範例：https://docs.google.com/spreadsheets/d/【這一段就是ID】/edit
 // =========================================================================
-const SPREADSHEET_ID = "https://script.google.com/macros/s/AKfycbyLxOO0ox6Ftww15glHf9ALo9nnnJjpIliI5DWr2odb95KIXCjBH2fRPWYUJJmeHn3W/exec";
+const SPREADSHEET_ID = "1vDtRdEgEZpr3tOcsb95xqja7lXlKPXRV19S3bX_pVDU";
 
 function doPost(e) {
   try {
@@ -361,8 +361,8 @@ function doPost(e) {
   // =========================================================================
   // 【設定區】請將下方雙引號內的範例（假）網址，替換為你後續部署的真實 GAS 網址與試算表網址
   // =========================================================================
-  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbx_請在此貼上你的GAS部署網址_FAKE_LINK/exec";
-  const DEFAULT_SHEET_URL = "https://docs.google.com/spreadsheets/d/1ABCdefGHIjklMNOpqrSTUvwxYZ_請在此貼上你的試算表ID_FAKE_SHEET/edit";
+  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyLxOO0ox6Ftww15glHf9ALo9nnnJjpIliI5DWr2odb95KIXCjBH2fRPWYUJJmeHn3W/exec";
+  const DEFAULT_SHEET_URL = "https://docs.google.com/spreadsheets/d/1vDtRdEgEZpr3tOcsb95xqja7lXlKPXRV19S3bX_pVDU/edit";
 
   // 優先從 LocalStorage 讀取使用者在網頁上儲存的網址，若無則使用上方預設值
   let gasUrl = localStorage.getItem('calligraphy_gas_url') || DEFAULT_GAS_URL;
@@ -654,7 +654,46 @@ function doPost(e) {
         const prev = stroke[i - 1];
         const curr = stroke[i];
         const p = parseFloat(curr.z_pressure);
-        ctx.lineWidth = Math.max(1.5, p * 18);
+        ctx.lineWidth = Math.max(1.5, Math.min(24, p * 18));
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = `rgba(28, 25, 23, ${0.75 + Math.min(1, p) * 0.25})`;
+        ctx.beginPath();
+        ctx.moveTo(parseFloat(prev.x), parseFloat(prev.y));
+        ctx.lineTo(parseFloat(curr.x), parseFloat(curr.y));
+        ctx.stroke();
+      }
+    }
+  }
+
+  function undoStroke() {
+    if (strokeHistory.length === 0) {
+      showToast('目前沒有可撤銷的筆畫', 'info');
+      return;
+    }
+    strokeHistory.pop();
+    records = strokeHistory.flat();
+    strokeId = strokeHistory.length;
+    redrawAll();
+    updateStats();
+    addLog('已撤銷最後一筆畫');
+  }
+
+  function clearPad() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    records = [];
+    strokeHistory = [];
+    currentStroke = [];
+    strokeId = 0;
+    startTime = null;
+    updateStats();
+    document.getElementById('liveX').innerText = '0.00 px';
+    document.getElementById('liveY').innerText = '0.00 px';
+    document.getElementById('liveZ').innerText = isScaleConnected ? currentScaleWeight.toFixed(2) : '0.0000';
+    document.getElementById('pressureBar').style.width = '0%';
+    addLog('已清除畫布與數據');
+  }
+
   // --- 下載 CSV (支援電腦自選資料夾 / iPhone 儲存到檔案選單) ---
   async function downloadCSV() {
     if (records.length === 0) {
