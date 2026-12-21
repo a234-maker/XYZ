@@ -4,6 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>書法 XYZ 數據採集器 | GitHub Pages + GAS</title>
+
+  <!-- PWA 全螢幕 App 設定 (iOS Safari / Android Chrome) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="書法採集器">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f3f0e8">
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="">
+  <link id="pwaManifest" rel="manifest" href="">
+
   <!-- 載入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- 載入 Google Fonts: Noto Serif TC (宋體/明體感) 與 Inter -->
@@ -162,7 +172,7 @@
           </div>
           <div class="p-3 bg-stone-50 rounded-lg border border-stone-100">
             <div class="flex items-center justify-between mb-1.5">
-              <span class="text-stone-500 font-medium">Z 軸 (筆壓 Pressure)</span>
+              <span class="text-stone-500 font-medium">Z 軸 (筆壓 / 磅秤)</span>
               <span class="font-mono font-bold text-red-800" id="liveZ">0.0000</span>
             </div>
             <!-- 視覺化壓力條 -->
@@ -170,6 +180,28 @@
               <div id="pressureBar" class="h-full bg-red-800 transition-all duration-75" style="width: 0%;"></div>
             </div>
           </div>
+
+          <!-- SLY-600 磅秤 (BT578) 即時連線區 -->
+          <div class="p-3 bg-amber-50/70 rounded-lg border border-amber-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-900">SLY-600 磅秤 (BT578)</span>
+              <span id="scaleStatusBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-stone-200 text-stone-600">未連線</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-stone-600">即時重量:</span>
+              <span id="liveScaleWeight" class="font-mono text-base font-bold text-amber-900">0.00</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="connectBT578BLE()" class="px-2 py-1.5 bg-amber-700 hover:bg-amber-600 text-white rounded-lg text-xs font-medium transition">
+                藍牙 BLE 連線
+              </button>
+              <button onclick="connectBT578Serial()" class="px-2 py-1.5 bg-stone-700 hover:bg-stone-600 text-white rounded-lg text-xs font-medium transition">
+                序列埠 COM 連線
+              </button>
+            </div>
+            <div id="scaleRawPreview" class="text-[10px] font-mono text-stone-400 truncate">原始封包: (等待資料)</div>
+          </div>
+
           <div class="grid grid-cols-2 gap-2">
             <div class="flex items-center justify-between px-3 py-2 bg-stone-50 rounded-lg border border-stone-100">
               <span class="text-xs text-stone-500">TiltX</span>
@@ -211,10 +243,17 @@
 
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 text-sm text-stone-700">
         <!-- URL 輸入區 -->
-        <div>
-          <label class="block font-bold text-stone-800 mb-1.5">1. 貼上你的 GAS 網頁應用程式網址 (Web App URL)</label>
-          <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/請在此貼上你的GAS_ID/exec" class="w-full px-3 py-2 border border-stone-300 rounded-xl focus:ring-2 focus:ring-red-800 focus:outline-none text-xs sm:text-sm font-mono">
-          <p class="text-xs text-stone-500 mt-1">※ 目前預設為範例假連結，請替換為你自己的 GAS 網址後點擊儲存（網址會自動保存在瀏覽器中）。</p>
+        <div class="space-y-3">
+          <div>
+            <label class="block font-bold text-stone-800 mb-1.5">1. 貼上你的 GAS 網頁應用程式網址 (Web App URL)</label>
+            <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/請在此貼上你的GAS_ID/exec" class="w-full px-3 py-2 border border-stone-300 rounded-xl focus:ring-2 focus:ring-red-800 focus:outline-none text-xs sm:text-sm font-mono">
+            <p class="text-xs text-stone-500 mt-1">※ 目前預設為範例假連結，請替換為你自己的 GAS 網址後點擊儲存（網址會自動保存在瀏覽器中）。</p>
+          </div>
+          <div>
+            <label class="block font-bold text-stone-800 mb-1.5">2. 你的 Google 試算表連結（選填，方便備忘與快速開啟）</label>
+            <input id="sheetUrlInput" type="url" placeholder="https://docs.google.com/spreadsheets/d/請在此貼上你的試算表ID_FAKE_SHEET/edit" class="w-full px-3 py-2 border border-stone-300 rounded-xl focus:ring-2 focus:ring-red-800 focus:outline-none text-xs sm:text-sm font-mono">
+            <p class="text-xs text-stone-500 mt-1">※ 試算表網址中 <code class="bg-stone-100 px-1 rounded">/d/</code> 與 <code class="bg-stone-100 px-1 rounded">/edit</code> 中間那串就是<b>試算表 ID</b>。</p>
+          </div>
         </div>
 
         <hr class="border-stone-200">
@@ -222,27 +261,39 @@
         <!-- 後端程式碼複製區 -->
         <div>
           <div class="flex items-center justify-between mb-1.5">
-            <label class="font-bold text-stone-800">2. Google Apps Script 後端程式碼 (Code.gs)</label>
+            <label class="font-bold text-stone-800">3. Google Apps Script 後端程式碼 (Code.gs - 已支援 SLY-600 磅秤欄位)</label>
             <button onclick="copyGasCode()" class="px-2.5 py-1 bg-stone-800 hover:bg-stone-700 text-white rounded-lg text-xs font-medium transition">複製程式碼</button>
           </div>
           <p class="text-xs text-stone-600 mb-2">
-            開一個新的 Google 試算表 &rarr; 點選「擴充功能」&rarr;「Apps Script」&rarr; 貼上以下程式碼 &rarr; 點右上角「部署」&rarr;「新增部署作業」&rarr; 類型選「網頁應用程式」&rarr; 誰可以存取選「<b>所有人</b>」即可取得網址。
+            開一個新的 Google 試算表 &rarr; 點選「擴充功能」&rarr;「Apps Script」&rarr; 貼上以下程式碼並替換 <b>FAKE_SHEET_ID</b> &rarr; 點右上角「部署」&rarr;「新增部署作業」&rarr; 類型選「網頁應用程式」&rarr; 誰可以存取選「<b>所有人</b>」即可取得網址。
           </p>
-          <pre id="gasCodeBlock" class="bg-stone-900 text-stone-100 p-3 rounded-xl text-xs overflow-x-auto font-mono leading-relaxed">function doPost(e) {
+          <pre id="gasCodeBlock" class="bg-stone-900 text-stone-100 p-3 rounded-xl text-xs overflow-x-auto font-mono leading-relaxed">// =========================================================================
+// 【設定區】請將下方雙引號內的假 ID 替換為你自己的 Google 試算表 ID
+// 試算表網址範例：https://docs.google.com/spreadsheets/d/【這一段就是ID】/edit
+// =========================================================================
+const SPREADSHEET_ID = "https://script.google.com/macros/s/AKfycbyLxOO0ox6Ftww15glHf9ALo9nnnJjpIliI5DWr2odb95KIXCjBH2fRPWYUJJmeHn3W/exec";
+
+function doPost(e) {
   try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    // 如果試算表是空的，自動建立標題列
+    // 若已替換為真實 ID 則直接開啟指定試算表；否則預設使用目前綁定的試算表
+    var ss = (SPREADSHEET_ID.indexOf("FAKE_SHEET") === -1)
+      ? SpreadsheetApp.openById(SPREADSHEET_ID)
+      : SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getActiveSheet();
+
+    // 如果試算表是空的，自動建立標題列 (已同步加入 Z_Source 磅秤來源欄位)
     if (sheet.getLastRow() === 0) {
       sheet.appendRow([
         "Timestamp", "Writer", "Char", "StrokeID", "State",
-        "Time_ms", "X", "Y", "Z_Pressure", "TiltX", "TiltY"
+        "Time_ms", "X", "Y", "Z_Pressure", "Z_Source", "TiltX", "TiltY"
       ]);
     }
     var data = JSON.parse(e.postData.contents);
+    var zSource = data.zSource || "touch_or_pen";
     var rows = data.records.map(function(r) {
       return [
         new Date(), data.writer, data.charLabel, r.stroke, r.state,
-        r.time_ms, r.x, r.y, r.z_pressure, r.tiltX, r.tiltY
+        r.time_ms, r.x, r.y, r.z_pressure, zSource, r.tiltX, r.tiltY
       ];
     });
     if (rows.length > 0) {
@@ -278,13 +329,44 @@
   let isDrawing = false;     // 是否正在書寫
   let startTime = null;      // 開始時間
 
+  // --- 動態註冊 PWA Manifest 與桌面圖示 (單一檔案免額外上傳 manifest.json) ---
+  (function initPWA() {
+    const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="108" fill="#991b1b"/>
+      <rect x="40" y="40" width="432" height="432" rx="80" fill="none" stroke="#fdfbf7" stroke-width="16" stroke-opacity="0.6"/>
+      <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fdfbf7" font-size="270" font-family="serif" font-weight="bold">書</text>
+    </svg>`;
+    const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+
+    const appleIcon = document.getElementById('appleTouchIcon');
+    if (appleIcon) appleIcon.href = iconDataUrl;
+
+    const manifest = {
+      name: "書法 XYZ 數據採集器",
+      short_name: "書法採集器",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#f3f0e8",
+      theme_color: "#991b1b",
+      icons: [
+        { src: iconDataUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any" },
+        { src: iconDataUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any" }
+      ]
+    };
+    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+    const manifestLink = document.getElementById('pwaManifest');
+    if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+  })();
+
   // =========================================================================
-  // 【設定區】請將下方雙引號內的範例（假）網址，替換為你後續部署的真實 GAS 網址
+  // 【設定區】請將下方雙引號內的範例（假）網址，替換為你後續部署的真實 GAS 網址與試算表網址
   // =========================================================================
-  const DEFAULT_GAS_URL = "https://script.google.com/a/macros/nksh.tyc.edu.tw/s/AKfycbyxQuiTLVDpLyOEiBnbm9UfbhcFpoldFdf59eNAp_2Vkv-ZLb8j1SCcT56WMV8o9HNn/exec";
+  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbx_請在此貼上你的GAS部署網址_FAKE_LINK/exec";
+  const DEFAULT_SHEET_URL = "https://docs.google.com/spreadsheets/d/1ABCdefGHIjklMNOpqrSTUvwxYZ_請在此貼上你的試算表ID_FAKE_SHEET/edit";
 
   // 優先從 LocalStorage 讀取使用者在網頁上儲存的網址，若無則使用上方預設值
   let gasUrl = localStorage.getItem('calligraphy_gas_url') || DEFAULT_GAS_URL;
+  let sheetUrl = localStorage.getItem('calligraphy_sheet_url') || DEFAULT_SHEET_URL;
   updateGasStatusBadge();
 
   // --- 初始化與響應式 Canvas ---
@@ -396,9 +478,129 @@
 
   // 滑鼠與部分觸控裝置預設 pressure 可能為 0，補上預設值避免線條消失
   function getNormalizedPressure(e) {
+    // 若已連接 SLY-600 磅秤，優先回傳磅秤即時數值作為 Z 軸
+    if (isScaleConnected) return currentScaleWeight;
     if (e.pointerType === 'mouse' && e.pressure === 0) return 0.5;
     if (e.pointerType === 'touch' && (!e.pressure || e.pressure === 0)) return 0.5;
     return typeof e.pressure === 'number' ? e.pressure : 0.5;
+  }
+
+  // =========================================================================
+  // 【SLY-600 磅秤 + BT578 藍牙 / 序列埠即時數據接收】
+  // =========================================================================
+  let isScaleConnected = false;
+  let currentScaleWeight = 0;
+  let scaleBuffer = "";
+
+  // 解析 SLY-600 / RS232 傳來的文字資料 (例如 "+ 12.34 g\r\n" 或 "ST,GS,  0.50kg")
+  function parseScaleData(chunk) {
+    scaleBuffer += chunk;
+    const lines = scaleBuffer.split(/[\r\n]+/);
+    scaleBuffer = lines.pop(); // 保留尚未接收完整的那一行
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      document.getElementById('scaleRawPreview').innerText = `原始封包: ${trimmed}`;
+
+      // 用正規表達式擷取數字 (支援正負號與小數點)
+      const match = trimmed.match(/[-+]?\d*\.?\d+/);
+      if (match) {
+        currentScaleWeight = parseFloat(match[0]);
+        document.getElementById('liveScaleWeight').innerText = currentScaleWeight.toFixed(2);
+        document.getElementById('liveZ').innerText = currentScaleWeight.toFixed(2);
+        // 壓力條依重量比例顯示 (假設最大 600，可依需求調整)
+        const pct = Math.min(100, Math.max(0, (Math.abs(currentScaleWeight) / 600) * 100));
+        document.getElementById('pressureBar').style.width = `${pct}%`;
+      }
+    }
+  }
+
+  function setScaleConnectedUI(connected, label = '已連線') {
+    isScaleConnected = connected;
+    const badge = document.getElementById('scaleStatusBadge');
+    if (connected) {
+      badge.innerText = label;
+      badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold';
+    } else {
+      badge.innerText = '未連線';
+      badge.className = 'text-[11px] px-2 py-0.5 rounded-full bg-stone-200 text-stone-600';
+    }
+  }
+
+  // 方式 1：Web Bluetooth API (適用於 Android Chrome / 電腦 Chrome / iOS Bluefy)
+  async function connectBT578BLE() {
+    if (!navigator.bluetooth) {
+      showToast('此瀏覽器不支援網頁藍牙 (iPhone 請用 Bluefy App)', 'error');
+      return;
+    }
+    try {
+      addLog('[BT578] 正在搜尋藍牙裝置...');
+      // BT578 / 常見 BLE 透傳模組 UUID (FFE0/FFE1)
+      const SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
+      const CHAR_UUID    = '0000ffe1-0000-1000-8000-00805f9b34fb';
+
+      const device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [SERVICE_UUID]
+      });
+
+      device.addEventListener('gattserverdisconnected', () => {
+        setScaleConnectedUI(false);
+        addLog('[BT578] 藍牙已斷線');
+        showToast('磅秤藍牙已斷線', 'error');
+      });
+
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_UUID);
+      const characteristic = await service.getCharacteristic(CHAR_UUID);
+
+      await characteristic.startNotifications();
+      const decoder = new TextDecoder('utf-8');
+      characteristic.addEventListener('characteristicvaluechanged', (event) => {
+        const text = decoder.decode(event.target.value);
+        parseScaleData(text);
+      });
+
+      setScaleConnectedUI(true, 'BLE 已連線');
+      addLog(`[BT578] 已成功連線：${device.name || '未知裝置'}`);
+      showToast('BT578 藍牙連線成功！', 'success');
+    } catch (err) {
+      if (err.name === 'NotFoundError') return;
+      addLog(`[錯誤] BLE 連線失敗：${err.message}`);
+      showToast('BLE 連線失敗，請確認裝置支援 BLE 且 UUID 正確', 'error');
+    }
+  }
+
+  // 方式 2：Web Serial API (適用於電腦 Chrome / Edge 配對 BT578 COM 埠)
+  async function connectBT578Serial() {
+    if (!('serial' in navigator)) {
+      showToast('此瀏覽器不支援序列埠 (請用電腦版 Chrome / Edge)', 'error');
+      return;
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      // 常見磅秤 BaudRate 為 9600 (若亂碼可改為 4800 / 19200 / 115200)
+      await port.open({ baudRate: 9600 });
+      setScaleConnectedUI(true, 'COM 已連線');
+      addLog('[BT578] 序列埠連線成功 (9600 bps)');
+      showToast('磅秤序列埠連線成功！', 'success');
+
+      const textDecoder = new TextDecoderStream();
+      port.readable.pipeTo(textDecoder.writable);
+      const reader = textDecoder.readable.getReader();
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) parseScaleData(value);
+      }
+    } catch (err) {
+      if (err.name === 'NotFoundError') return;
+      setScaleConnectedUI(false);
+      addLog(`[錯誤] 序列埠連線失敗：${err.message}`);
+      showToast('序列埠連線失敗', 'error');
+    }
   }
 
   function recordPoint(x, y, pressure, tiltX, tiltY, state) {
@@ -453,54 +655,15 @@
         const curr = stroke[i];
         const p = parseFloat(curr.z_pressure);
         ctx.lineWidth = Math.max(1.5, p * 18);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = `rgba(28, 25, 23, ${0.75 + p * 0.25})`;
-        ctx.beginPath();
-        ctx.moveTo(parseFloat(prev.x), parseFloat(prev.y));
-        ctx.lineTo(parseFloat(curr.x), parseFloat(curr.y));
-        ctx.stroke();
-      }
-    }
-  }
-
-  function undoStroke() {
-    if (strokeHistory.length === 0) {
-      showToast('目前沒有可撤銷的筆畫', 'info');
-      return;
-    }
-    const removed = strokeHistory.pop();
-    records.splice(records.length - removed.length, removed.length);
-    strokeId = Math.max(0, strokeId - 1);
-    redrawAll();
-    updateStats();
-    addLog(`已撤銷第 ${strokeId + 1} 筆`);
-  }
-
-  function clearPad() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    records = [];
-    strokeHistory = [];
-    currentStroke = [];
-    strokeId = 0;
-    startTime = null;
-    updateStats();
-    document.getElementById('liveX').innerText = '0.00 px';
-    document.getElementById('liveY').innerText = '0.00 px';
-    document.getElementById('liveZ').innerText = '0.0000';
-    document.getElementById('pressureBar').style.width = '0%';
-    addLog('畫布與暫存數據已清除');
-    showToast('已清除重寫', 'info');
-  }
-
-  // --- 下載 CSV ---
-  function downloadCSV() {
+  // --- 下載 CSV (支援電腦自選資料夾 / iPhone 儲存到檔案選單) ---
+  async function downloadCSV() {
     if (records.length === 0) {
       showToast('目前沒有數據可下載，請先書寫！', 'error');
       return;
     }
     const writer = document.getElementById('writerName').value.trim() || 'Unknown';
     const charLabel = document.getElementById('charLabel').value.trim() || 'Char';
+    const fileName = `calligraphy_${charLabel}_${Date.now()}.csv`;
 
     // 加入 UTF-8 BOM 確保 Excel 開啟中文不亂碼
     let csv = "\uFEFFWriter,Char,StrokeID,State,Time_ms,X,Y,Z_Pressure,TiltX,TiltY\n";
@@ -509,9 +672,48 @@
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+
+    // 1. 電腦版 Chrome / Edge：跳出「另存新檔」視窗自選資料夾
+    if (window.showSaveFilePicker) {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{
+            description: 'CSV 數據檔案',
+            accept: { 'text/csv': ['.csv'] }
+          }]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        addLog(`已儲存 CSV 至指定位置：共 ${records.length} 筆數據`);
+        showToast('CSV 已成功儲存到你選擇的資料夾！', 'success');
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return; // 使用者按取消
+      }
+    }
+
+    // 2. iPhone / 手機版：呼叫系統分享選單，可選「儲存到檔案」自選資料夾
+    const file = new File([blob], fileName, { type: 'text/csv;charset=utf-8;' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: fileName,
+          text: `書法數據：${charLabel}`
+        });
+        addLog(`已開啟分享/儲存選單：共 ${records.length} 筆數據`);
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return; // 使用者取消分享
+      }
+    }
+
+    // 3. 傳統瀏覽器備援直接下載
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `calligraphy_${charLabel}_${Date.now()}.csv`;
+    link.download = fileName;
     link.click();
 
     addLog(`已下載 CSV：共 ${records.length} 筆數據`);
@@ -538,6 +740,7 @@
     const payload = {
       writer: document.getElementById('writerName').value.trim() || '測試者',
       charLabel: document.getElementById('charLabel').value.trim() || '未命名',
+      zSource: isScaleConnected ? 'SLY-600_BT578' : 'touch_or_pen',
       records: records
     };
 
@@ -565,6 +768,8 @@
   // --- 彈窗與 UI 工具 ---
   function openModal(id) {
     document.getElementById('gasUrlInput').value = gasUrl;
+    const sheetInput = document.getElementById('sheetUrlInput');
+    if (sheetInput) sheetInput.value = sheetUrl;
     const modal = document.getElementById(id);
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -578,13 +783,16 @@
 
   function saveGasUrl() {
     const val = document.getElementById('gasUrlInput').value.trim();
+    const sheetVal = document.getElementById('sheetUrlInput').value.trim();
     gasUrl = val;
+    sheetUrl = sheetVal;
     localStorage.setItem('calligraphy_gas_url', val);
+    localStorage.setItem('calligraphy_sheet_url', sheetVal);
     updateGasStatusBadge();
     closeModal('gasModal');
     if (val) {
-      showToast('GAS 網址已儲存！', 'success');
-      addLog('[系統] 已更新 GAS 資料庫網址');
+      showToast('GAS 與試算表設定已儲存！', 'success');
+      addLog('[系統] 已更新 GAS 資料庫網址與試算表連結');
     } else {
       showToast('已清除 GAS 網址', 'info');
     }
